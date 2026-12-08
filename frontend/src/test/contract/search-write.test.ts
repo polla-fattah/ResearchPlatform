@@ -75,7 +75,7 @@ describe.skipIf(!reachable || !EMAIL || !PASSWORD || !WRITE)(`search workspace (
       expect(res.body.meta.pagination.total_items).toBeGreaterThan(0)
       expect(res.body.meta.counts.total_reports).toEqual(expect.any(Number))
     }
-    const hukm = await call('GET', `/corpus/search?q=${encodeURIComponent('وضوء')}&hukm_id=6&per_page=2`)
+    const hukm = await call('GET', `/corpus/search?q=${encodeURIComponent('وضوء')}&hukm_id=5&per_page=2`)
     expect(hukm.status).toBe(200)
   })
 
@@ -84,12 +84,12 @@ describe.skipIf(!reachable || !EMAIL || !PASSWORD || !WRITE)(`search workspace (
       name: '[contract-test] wudu',
       query_text: 'وضوء',
       search_mode: 'normalized',
-      filter_criteria: { hukm_id: 6 },
+      filter_criteria: { hukm_id: 5 },
     })
     expect(saved.status).toBe(201)
     const q = savedQuerySchema.parse(saved.body.data)
     queryId = q.id
-    expect(q.filter_criteria?.hukm_id).toBe(6)
+    expect(q.filter_criteria?.hukm_id).toBe(5)
   })
 
   it('records two runs, lists them, and compares them from the stored hits', async () => {

@@ -17,7 +17,7 @@ const occurrence = (over: Record<string, unknown> = {}) => ({
   edition: 'الأولى',
   book: { id: 1, title: 'مسند الربيع بن حبيب', edition: 'الأولى', author: { id: 488, name: 'الربيع بن حبيب' } },
   chapter: { id: 28, title: 'باب في أوقات الصلاة' },
-  hukm: { id: 6, name: 'Sa7ee7', label: 'صحيح' },
+  hukm: { id: 5, name: 'Sa7ee7', label: 'صحيح' },
   chain_summary: { narrator_count: 4, first_names: ['ربيع', 'مسلم', 'جابر'], order_uncertain: false },
   ...over,
 })
@@ -46,7 +46,7 @@ const savedQuery = (over: Record<string, unknown> = {}) => ({
   name: 'wuḍūʾ thalāthan',
   query_text: 'وضوء ثلاثا',
   search_mode: 'exact',
-  filter_criteria: { hukm_id: 6 },
+  filter_criteria: { hukm_id: 5 },
   created_at: '2026-09-20T10:00:00Z',
   search_runs: [],
   ...over,
@@ -101,7 +101,7 @@ function mockSearch(o: Apis = {}) {
       if (custom) return custom
       return HttpResponse.json(envelope(hits, { ...pg(o.total ?? hits.length), counts: { total_reports: o.total ?? hits.length, total_occurrences: 1 } }))
     }),
-    http.get('*/api/v1/corpus/hukms', () => HttpResponse.json(envelope([{ id: 6, name: 'Sa7ee7', label: 'صحيح', arabic_name: 'صحيح' }, { id: 4, name: 'Da3eef', label: 'ضعيف', arabic_name: 'ضعيف' }]))),
+    http.get('*/api/v1/corpus/hukms', () => HttpResponse.json(envelope([{ id: 5, name: 'Sa7ee7', label: 'صحيح', arabic_name: 'صحيح' }, { id: 4, name: 'Da3eef', label: 'ضعيف', arabic_name: 'ضعيف' }]))),
     http.get('*/api/v1/corpus/narrators', () => HttpResponse.json(envelope([{ id: 9, name: 'جابر بن زيد', deathdate: '93' }], pg(1)))),
     http.get('*/api/v1/projects/12/searches', () => HttpResponse.json(envelope(o.queries ?? [], pg((o.queries ?? []).length)))),
     http.post('*/api/v1/projects/12/searches', async ({ request }) => {
@@ -185,9 +185,9 @@ describe('search model', () => {
   })
 
   it('reads a saved query back into the form, showing fts as Normalized', () => {
-    const d = definitionOf({ id: 1, name: 'x', query_text: 'وضوء', search_mode: 'fts', filter_criteria: { hukm_id: 6, narrator_label: 'جابر' } })
+    const d = definitionOf({ id: 1, name: 'x', query_text: 'وضوء', search_mode: 'fts', filter_criteria: { hukm_id: 5, narrator_label: 'جابر' } })
     expect(d.mode).toBe('normalized')
-    expect(d.filters.hukm_id).toBe(6)
+    expect(d.filters.hukm_id).toBe(5)
     expect(d.filters.narrator_label).toBe('جابر')
     expect(definitionOf({ id: 2, name: 'y', query_text: 'a', filter_criteria: {} }).filters.hukm_id).toBeUndefined()
   })
@@ -245,7 +245,7 @@ describe('Search workspace', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Exact original text' }))
     await waitFor(() => expect(calls.searches.some((p) => p.get('mode') === 'exact')).toBe(true))
     await userEvent.selectOptions(screen.getByLabelText('Ruling (ḥukm)'), 'صحيح')
-    await waitFor(() => expect(calls.searches.some((p) => p.get('hukm_id') === '6')).toBe(true))
+    await waitFor(() => expect(calls.searches.some((p) => p.get('hukm_id') === '5')).toBe(true))
     expect(await screen.findByRole('button', { name: 'Remove filter: صحيح' })).toBeInTheDocument()
   })
 
@@ -279,7 +279,7 @@ describe('Search workspace', () => {
   it('saves the current text, mode and filters as a project search', async () => {
     mockMe()
     const calls = mockSearch()
-    renderApp('/projects/12/searches?q=وضوء&mode=exact&hukm=6', { signedIn: true })
+    renderApp('/projects/12/searches?q=وضوء&mode=exact&hukm=5', { signedIn: true })
     await screen.findByText('Report record · REP-000088')
     await userEvent.click(screen.getByRole('button', { name: 'Save search' }))
     const dialog = await screen.findByRole('dialog', { name: 'Save search' })
@@ -290,7 +290,7 @@ describe('Search workspace', () => {
       name: 'wudu exact',
       query_text: 'وضوء',
       search_mode: 'exact',
-      filter_criteria: { hukm_id: 6 },
+      filter_criteria: { hukm_id: 5 },
     })
     expect(await screen.findByText('Saved as SQ-0040.')).toBeInTheDocument()
   })
@@ -303,7 +303,7 @@ describe('Search workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open wuḍūʾ thalāthan' }))
     expect(await screen.findByDisplayValue('وضوء ثلاثا')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Exact original text' })).toBeChecked()
-    await waitFor(() => expect(calls.searches.some((p) => p.get('hukm_id') === '6' && p.get('mode') === 'exact')).toBe(true))
+    await waitFor(() => expect(calls.searches.some((p) => p.get('hukm_id') === '5' && p.get('mode') === 'exact')).toBe(true))
   })
 
   it('says a saved search link that is not in this project is not available', async () => {
@@ -422,7 +422,7 @@ describe('Search workspace', () => {
   it('saves for the account only when asked, says where it went, and does not open it as a project search', async () => {
     mockMe()
     const calls = mockSearch()
-    const { router } = renderApp('/projects/12/searches?q=وضوء&mode=exact&hukm=6', { signedIn: true })
+    const { router } = renderApp('/projects/12/searches?q=وضوء&mode=exact&hukm=5', { signedIn: true })
     await screen.findByText('Report record · REP-000088')
     await userEvent.click(screen.getByRole('button', { name: 'Save search' }))
     const dialog = await screen.findByRole('dialog', { name: 'Save search' })
@@ -430,7 +430,7 @@ describe('Search workspace', () => {
     await userEvent.click(within(dialog).getByRole('radio', { name: /Only me/ }))
     await userEvent.type(within(dialog).getByLabelText(/Name/), 'wudu for me')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save search' }))
-    await waitFor(() => expect(calls.personal).toEqual([{ name: 'wudu for me', query_text: 'وضوء', search_mode: 'exact', filter_criteria: { hukm_id: 6 } }]))
+    await waitFor(() => expect(calls.personal).toEqual([{ name: 'wudu for me', query_text: 'وضوء', search_mode: 'exact', filter_criteria: { hukm_id: 5 } }]))
     expect(calls.posted).toHaveLength(0)
     const notice = await screen.findByText(/Saved to your Saved searches as SQ-0077\./)
     expect(within(notice).getByRole('link', { name: 'See Saved searches' })).toHaveAttribute('href', '/searches')

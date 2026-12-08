@@ -17,7 +17,7 @@ const search = (over: Record<string, unknown> = {}) => ({
   name: 'wuḍūʾ thalāthan',
   query_text: 'وضوء ثلاثا',
   search_mode: 'exact',
-  filter_criteria: { hukm_id: 6, narrator_id: 9, narrator_label: 'جابر بن زيد' },
+  filter_criteria: { hukm_id: 5, narrator_id: 9, narrator_label: 'جابر بن زيد' },
   created_at: '2026-10-04T10:00:00Z',
   ...over,
 })
@@ -56,7 +56,7 @@ function mockSaved(o: Apis = {}) {
       if (at >= 0) items.splice(at, 1)
       return HttpResponse.json(envelope(null))
     }),
-    http.get('*/api/v1/corpus/hukms', () => HttpResponse.json(envelope([{ id: 6, name: 'Sa7ee7', label: 'صحيح', arabic_name: 'صحيح' }]))),
+    http.get('*/api/v1/corpus/hukms', () => HttpResponse.json(envelope([{ id: 5, name: 'Sa7ee7', label: 'صحيح', arabic_name: 'صحيح' }]))),
   )
   return calls
 }
@@ -176,7 +176,7 @@ describe('Saved searches (account)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /A shared project/ }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects/14/searches'))
     const params = new URLSearchParams(router.state.location.search)
-    expect(Object.fromEntries(params)).toEqual({ q: 'وضوء ثلاثا', mode: 'exact', hukm: '6', narrator: '9', nlabel: 'جابر بن زيد' })
+    expect(Object.fromEntries(params)).toEqual({ q: 'وضوء ثلاثا', mode: 'exact', hukm: '5', narrator: '9', nlabel: 'جابر بن زيد' })
   })
 
   it('says there is no project to open it in', async () => {

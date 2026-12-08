@@ -58,11 +58,13 @@ const hadith = {
       id: 1,
       hadith_id: 1,
       book: { id: 1, title: 'مسند الربيع بن حبيب' },
-      hukm: { id: 6, name: 'Sa7ee7', label: 'صحيح' },
       sanads: [
         {
           id: 1,
           reference_id: 1,
+          hukm: { id: 5, name: 'Sa7ee7', label: 'صحيح' },
+          sharh: 'إسناده متصل ، رجاله ثقات',
+          grade_conflict: null,
           narrator_nodes: [
             { id: 1, narrator_id: 10, narrator: { id: 10, name: 'ربيع بن حبيب', deathdate: '170', rutba_description: 'ثقة' } },
             { id: 2, narrator_id: 11, narrator: { id: 11, name: 'جابر بن زيد', deathdate: '93' } },
@@ -255,7 +257,8 @@ describe('Evidence inspector', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Narrators' }))
     expect(screen.getByText(/Grade: ثقة/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: 'Judgments' }))
-    expect(screen.getByText(/Ruling: صحيح/)).toBeInTheDocument()
+    expect(screen.getByText(/Source's automated grade: صحيح/)).toBeInTheDocument()
+    expect(screen.getByText('إسناده متصل ، رجاله ثقات')).toBeInTheDocument()
   })
 
   it('lists the discussions about the item and links to start another', async () => {

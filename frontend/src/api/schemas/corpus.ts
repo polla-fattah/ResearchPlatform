@@ -70,6 +70,10 @@ export const corpusSanadSchema = z.object({
   reference_id: z.number(),
   depth: z.number().nullable().optional(),
   sharh: z.string().nullable().optional(),
+  /** The source's automated grade of this chain (sanads.hukm_id). */
+  hukm: corpusHukmSchema.nullable().optional(),
+  /** Where that grade and the chain's ruling text (sharh) disagree, in either direction. */
+  grade_conflict: z.enum(['label_more_generous', 'label_harsher', 'ruling_unrecognised']).nullable().optional(),
   narrator_nodes: z.array(corpusSanadNodeSchema).optional(),
 })
 
@@ -79,11 +83,11 @@ export const corpusReferenceSchema = z.object({
   book_id: z.number().nullable().optional(),
   chapter_id: z.number().nullable().optional(),
   section_id: z.number().nullable().optional(),
-  hukm_id: z.number().nullable().optional(),
   hadith_number: z.number().nullable().optional(),
   page_number: z.number().nullable().optional(),
   book: corpusBookSchema.nullable().optional(),
-  hukm: corpusHukmSchema.nullable().optional(),
+  // No reference-level grade: it held one chain's grade for the whole
+  // reference. Each chain's own grade is sanads[].hukm.
   sanads: z.array(corpusSanadSchema).optional(),
 })
 
@@ -139,7 +143,17 @@ export const corpusOccurrenceSchema = z.object({
   volume: z.union([z.number(), z.string()]).nullable().optional(),
   edition: z.string().nullable().optional(),
   chapter: z.object({ id: z.number(), title: z.string().nullable().optional() }).nullable().optional(),
+  /** The chains' grade when they all agree; null when they differ (see chain_hukms). */
   hukm: corpusHukmSchema.nullable().optional(),
+  /** Each graded chain's own grade (sanads.hukm_id), added 6 Dec 2026. */
+  chain_hukms: z
+    .array(
+      corpusHukmSchema.extend({
+        sanad_id: z.number(),
+        grade_conflict: z.enum(['label_more_generous', 'label_harsher', 'ruling_unrecognised']).nullable().optional(),
+      }),
+    )
+    .optional(),
   chain_summary: z
     .object({
       narrator_count: z.number(),

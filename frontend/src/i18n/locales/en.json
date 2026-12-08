@@ -1330,7 +1330,15 @@
       "rutba": "Grade: {{value}}",
       "judgmentIn": "{{book}}",
       "noJudgments": "No ruling is recorded for any occurrence.",
-      "hukm": "Ruling: {{label}}"
+      "hukm": "Source's automated grade: {{label}}",
+      "hukmUnknown": "No automated grade recorded",
+      "ruling": "Source's ruling text:",
+      "chainN": "Chain {{n}}",
+      "conflict": {
+        "label_more_generous": "The source's automated grade is more generous than its ruling text. Both are machine-generated.",
+        "label_harsher": "The source's automated grade is harsher than its ruling text. Both are machine-generated.",
+        "ruling_unrecognised": "The ruling text is not one of the source's templates, so nothing supports this grade."
+      }
     },
     "state": {
       "heading": "State",

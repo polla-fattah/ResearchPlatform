@@ -11,6 +11,8 @@ use App\Models\Corpus\CorpusHadithCluster;
 use App\Models\Corpus\CorpusHukm;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use App\Support\ChainGradeConflict;
+use App\Support\ChainGrades;
 
 class CorpusController extends ApiController
 {
@@ -37,18 +39,17 @@ class CorpusController extends ApiController
         $mode = $validated['mode'] ?? 'fts';
 
         if ($term) {
+            $searchCol = ChainGrades::hasMatnSearchNorm() ? 'matn_search_norm' : 'clean_matn';
             if ($mode === 'exact') {
                 $query->where('matn', 'LIKE', "%{$term}%");
             } elseif ($mode === 'trgm' || $mode === 'normalized') {
-                $normalized = preg_replace('/[\x{064B}-\x{065F}\x{0670}]/u', '', $term);
-                $normalized = str_replace(['أ', 'إ', 'آ'], 'ا', $normalized);
-                $normalized = str_replace('ة', 'ه', $normalized);
-                $normalized = str_replace('ى', 'ي', $normalized);
-                $query->where('clean_matn', 'LIKE', "%{$normalized}%");
+                $normalized = ChainGrades::normalizeSearchQuery($term);
+                $query->where($searchCol, 'LIKE', "%{$normalized}%");
             } else {
                 // High-performance Arabic Full-Text Search with GIN index & relevance ranking
-                $query->whereRaw("to_tsvector('arabic', coalesce(clean_matn, '')) @@ plainto_tsquery('arabic', ?)", [$term])
-                      ->orderByRaw("ts_rank(to_tsvector('arabic', coalesce(clean_matn, '')), plainto_tsquery('arabic', ?)) DESC", [$term]);
+                $ftsQuery = $searchCol === 'matn_search_norm' ? ChainGrades::normalizeSearchQuery($term) : $term;
+                $query->whereRaw("to_tsvector('arabic', coalesce({$searchCol}, '')) @@ plainto_tsquery('arabic', ?)", [$ftsQuery])
+                      ->orderByRaw("ts_rank(to_tsvector('arabic', coalesce({$searchCol}, '')), plainto_tsquery('arabic', ?)) DESC", [$ftsQuery]);
             }
         }
 
@@ -63,8 +64,14 @@ class CorpusController extends ApiController
         }
 
         if (!empty($validated['hukm_id'])) {
+            // Each chain's own grade. The reference-level hukm_id holds only one of
+            // its chains' grades (see openhadith review note week1_grade_fix.md), so
+            // the filter needs the per-chain grades to be live.
+            if (!ChainGrades::ready()) {
+                return $this->errorResponse('Chain grades are not available on this corpus yet.', 'CHAIN_GRADES_UNAVAILABLE', 409);
+            }
             $hukmId = $validated['hukm_id'];
-            $query->whereHas('references', fn($q) => $q->where('hukm_id', $hukmId));
+            $query->whereHas('references.sanads', fn($q) => $q->where('hukm_id', $hukmId));
         }
 
         if (!empty($validated['narrator_id'])) {
@@ -84,7 +91,7 @@ class CorpusController extends ApiController
                 $refQuery->with([
                     'book.author',
                     'chapter',
-                    'hukm',
+                    ...(ChainGrades::ready() ? ['sanads.hukm'] : []),
                     'sanads.narratorNodes.narrator:id,name',
                 ])->limit(10);
             }
@@ -111,6 +118,25 @@ class CorpusController extends ApiController
 
             $occurrences = $hadith->references->map(function ($ref) use ($arabicHukmLabels) {
                 $sanad = $ref->sanads->first();
+                $gradesLive = ChainGrades::ready();
+                $chainHukms = $ref->sanads
+                    ->filter(fn($s) => $gradesLive && $s->hukm !== null)
+                    ->map(fn($s) => [
+                        'id' => $s->hukm->id,
+                        'name' => $s->hukm->name,
+                        'label' => $arabicHukmLabels[$s->hukm->name] ?? $s->hukm->name,
+                        'sanad_id' => $s->id,
+                        // The source's label and its own ruling text can disagree, either way.
+                        'grade_conflict' => ChainGradeConflict::conflict($s->hukm->name, $s->sharh),
+                    ]);
+                // A grade stands for the whole occurrence only if EVERY chain has one,
+                // they all agree, and none is more generous than its own ruling text.
+                $occurrenceHukm = $ref->sanads->count() > 0
+                    && $chainHukms->count() === $ref->sanads->count()
+                    && $chainHukms->pluck('id')->unique()->count() === 1
+                    && $chainHukms->every(fn($h) => !in_array($h['grade_conflict'], ['label_more_generous', 'ruling_unrecognised'], true))
+                    ? collect($chainHukms->first())->except('sanad_id', 'grade_conflict')->all()
+                    : null;
                 $narrators = $sanad ? $sanad->narratorNodes->pluck('narrator.name')->filter()->values() : collect();
 
                 return [
@@ -132,11 +158,10 @@ class CorpusController extends ApiController
                         'id' => $ref->chapter->id,
                         'title' => $ref->chapter->name,
                     ] : null,
-                    'hukm' => $ref->hukm ? [
-                        'id' => $ref->hukm->id,
-                        'name' => $ref->hukm->name,
-                        'label' => $arabicHukmLabels[$ref->hukm->name] ?? $ref->hukm->name,
-                    ] : null,
+                    // One grade per occurrence only when all its chains agree and none
+                    // overstates its ruling; otherwise null, with each chain in chain_hukms.
+                    'hukm' => $occurrenceHukm,
+                    'chain_hukms' => $chainHukms->values()->all(),
                     'chain_summary' => [
                         'narrator_count' => $narrators->count(),
                         'first_names' => $narrators->take(3)->all(),
@@ -210,7 +235,23 @@ class CorpusController extends ApiController
 
         $totalReports = $conn->table('hadiths')->count();
         $totalOccurrences = $conn->table('hadith_references')->count();
-        $occurrencesWithHukm = $conn->table('hadith_references')->whereNotNull('hukm_id')->count();
+        // Reports vs. occurrences kept distinct so denominators never mix hadiths and hadith_references.
+        $gradesLive = ChainGrades::ready();
+        $reportsWithHukm = $gradesLive
+            ? $conn->table('hadiths')
+                ->whereExists(fn($q) => $q->select(\Illuminate\Support\Facades\DB::raw(1))
+                    ->from('hadith_references')
+                    ->join('sanads', 'sanads.reference_id', '=', 'hadith_references.id')
+                    ->whereColumn('hadith_references.hadith_id', 'hadiths.id')
+                    ->whereNotNull('sanads.hukm_id'))
+                ->count()
+            : null;
+        $occurrencesWithHukm = $gradesLive
+            ? $conn->table('hadith_references')
+                ->whereExists(fn($q) => $q->select(\Illuminate\Support\Facades\DB::raw(1))->from('sanads')
+                    ->whereColumn('sanads.reference_id', 'hadith_references.id')->whereNotNull('sanads.hukm_id'))
+                ->count()
+            : null;
 
         $totalNarrators = $conn->table('narrators')->count();
         $narratorsWithDeath = $conn->table('narrators')->whereNotNull('deathdate')->count();
@@ -220,8 +261,13 @@ class CorpusController extends ApiController
         return $this->successResponse([
             'reports' => [
                 'total' => $totalReports,
+                'with_recorded_hukm' => $reportsWithHukm,
+                'hukm_percentage' => $reportsWithHukm !== null && $totalReports > 0 ? round(($reportsWithHukm / $totalReports) * 100, 1) : null,
+            ],
+            'occurrences' => [
+                'total' => $totalOccurrences,
                 'with_recorded_hukm' => $occurrencesWithHukm,
-                'hukm_percentage' => $totalOccurrences > 0 ? round(($occurrencesWithHukm / $totalOccurrences) * 100, 1) : 0,
+                'hukm_percentage' => $occurrencesWithHukm !== null && $totalOccurrences > 0 ? round(($occurrencesWithHukm / $totalOccurrences) * 100, 1) : null,
             ],
             'narrators' => [
                 'total' => $totalNarrators,
@@ -355,7 +401,7 @@ class CorpusController extends ApiController
             'references.book.author',
             'references.chapter',
             'references.section',
-            'references.hukm',
+            ...(ChainGrades::ready() ? ['references.sanads.hukm'] : []),
             'references.sanads.narratorNodes.narrator',
             'references.sanads.narratorNodes.toldBy',
             'references.sanads.narratorNodes.connectorVariant',
@@ -363,6 +409,20 @@ class CorpusController extends ApiController
 
         if (!$hadith) {
             return $this->errorResponse('Hadith not found in canonical corpus.', 'NOT_FOUND', 404);
+        }
+
+        // Each chain carries the source's own automated label (hukm) and ruling
+        // text (sharh); say where they disagree, in either direction.
+        $gradesLive = ChainGrades::ready();
+        foreach ($hadith->references as $ref) {
+            foreach ($ref->sanads as $sanad) {
+                if (!$gradesLive) {
+                    // Before the chain grades are live, sanads.hukm_id may be absent or empty.
+                    $sanad->setRelation('hukm', null);
+                    $sanad->makeHidden('hukm_id');
+                }
+                $sanad->setAttribute('grade_conflict', $gradesLive ? ChainGradeConflict::conflict($sanad->hukm?->name, $sanad->sharh) : null);
+            }
         }
 
         return $this->successResponse($hadith);
@@ -510,9 +570,11 @@ class CorpusController extends ApiController
      */
     public function getSanad(int $id): JsonResponse
     {
+        $gradesLive = ChainGrades::ready();
         $sanad = CorpusSanad::with([
             'reference.book',
             'reference.hadith',
+            ...($gradesLive ? ['hukm'] : []),
             'narratorNodes.narrator',
             'narratorNodes.toldBy',
             'narratorNodes.connectorVariant',
@@ -521,6 +583,12 @@ class CorpusController extends ApiController
         if (!$sanad) {
             return $this->errorResponse('Sanad not found.', 'NOT_FOUND', 404);
         }
+
+        if (!$gradesLive) {
+            $sanad->setRelation('hukm', null);
+            $sanad->makeHidden('hukm_id');
+        }
+        $sanad->setAttribute('grade_conflict', $gradesLive ? ChainGradeConflict::conflict($sanad->hukm?->name, $sanad->sharh) : null);
 
         return $this->successResponse($sanad);
     }

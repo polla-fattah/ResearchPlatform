@@ -31,6 +31,10 @@ export function CorpusTabs({ hadithId }: { hadithId: number | null }) {
   const chains = references.flatMap((r) =>
     (r.sanads ?? []).map((s) => ({ book: r.book?.title ?? '', sanad: s })),
   )
+  // The source's automated grade and ruling text, per chain (never per reference).
+  const judged = chains
+    .map((c, i) => ({ ...c, i }))
+    .filter(({ sanad }) => sanad.hukm || sanad.sharh)
   const narrators = new Map<number, CorpusNarrator>()
   for (const { sanad } of chains) {
     for (const node of sanad.narrator_nodes ?? []) {
@@ -114,21 +118,39 @@ export function CorpusTabs({ hadithId }: { hadithId: number | null }) {
         ) : null}
 
         {hadith.data && tab === 'judgments' ? (
-          references.filter((r) => r.hukm).length === 0 ? (
+          judged.length === 0 ? (
             <NeutralState kind="unknown">{t('evidence.tabs.noJudgments')}</NeutralState>
           ) : (
             <ul className={styles.plainList}>
-              {references
-                .filter((r) => r.hukm)
-                .map((r) => (
-                  <li key={r.id}>
-                    {r.book?.title ? (
-                      <BidiText>{r.book.title}</BidiText>
+              {judged.map(({ book, sanad, i }) => (
+                <li key={sanad.id}>
+                  <span className={styles.hint}>
+                    {t('evidence.tabs.chainN', { n: n(i + 1) })}
+                    {book ? (
+                      <>
+                        {' · '}
+                        <BidiText>{book}</BidiText>
+                      </>
                     ) : null}
-                    {' · '}
-                    {t('evidence.tabs.hukm', { label: r.hukm!.label ?? r.hukm!.name })}
-                  </li>
-                ))}
+                  </span>
+                  <br />
+                  {sanad.hukm
+                    ? t('evidence.tabs.hukm', { label: sanad.hukm.label ?? sanad.hukm.name })
+                    : t('evidence.tabs.hukmUnknown')}
+                  {sanad.sharh ? (
+                    <>
+                      <br />
+                      {t('evidence.tabs.ruling')} <BidiText>{sanad.sharh}</BidiText>
+                    </>
+                  ) : null}
+                  {sanad.grade_conflict ? (
+                    <>
+                      <br />
+                      <em>{t(`evidence.tabs.conflict.${sanad.grade_conflict}`)}</em>
+                    </>
+                  ) : null}
+                </li>
+              ))}
             </ul>
           )
         ) : null}

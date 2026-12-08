@@ -23,18 +23,17 @@ class SavedQueryRunner
 
         $corpusQuery = CorpusHadith::query();
 
+        $searchCol = \App\Support\ChainGrades::hasMatnSearchNorm() ? 'matn_search_norm' : 'clean_matn';
         if ($mode === 'exact') {
             $corpusQuery->where('matn', 'LIKE', "%{$queryText}%");
         } elseif ($mode === 'fts') {
-            $corpusQuery->whereRaw("to_tsvector('arabic', coalesce(clean_matn, '')) @@ plainto_tsquery('arabic', ?)", [$queryText])
-                ->orderByRaw("ts_rank(to_tsvector('arabic', coalesce(clean_matn, '')), plainto_tsquery('arabic', ?)) DESC", [$queryText]);
+            $ftsQuery = $searchCol === 'matn_search_norm' ? \App\Support\ChainGrades::normalizeSearchQuery($queryText) : $queryText;
+            $corpusQuery->whereRaw("to_tsvector('arabic', coalesce({$searchCol}, '')) @@ plainto_tsquery('arabic', ?)", [$ftsQuery])
+                ->orderByRaw("ts_rank(to_tsvector('arabic', coalesce({$searchCol}, '')), plainto_tsquery('arabic', ?)) DESC", [$ftsQuery]);
         } else {
             // Normalized search
-            $normalized = preg_replace('/[\x{064B}-\x{065F}\x{0670}]/u', '', $queryText);
-            $normalized = str_replace(['أ', 'إ', 'آ'], 'ا', $normalized);
-            $normalized = str_replace('ة', 'ه', $normalized);
-            $normalized = str_replace('ى', 'ي', $normalized);
-            $corpusQuery->where('clean_matn', 'LIKE', "%{$normalized}%");
+            $normalized = \App\Support\ChainGrades::normalizeSearchQuery($queryText);
+            $corpusQuery->where($searchCol, 'LIKE', "%{$normalized}%");
         }
 
         // Apply saved filter_criteria (DEF-11)
@@ -49,8 +48,13 @@ class SavedQueryRunner
         }
 
         if (!empty($filters['hukm_id'])) {
+            // Each chain's own grade (sanads.hukm_id), never the reference's; only
+            // once the corpus's chain grades are live (see ChainGrades).
+            if (!\App\Support\ChainGrades::ready()) {
+                throw new \RuntimeException('Chain grades are not available on this corpus yet, so a saved query that filters by grade cannot run.');
+            }
             $hukmId = $filters['hukm_id'];
-            $corpusQuery->whereHas('references', fn($q) => $q->where('hukm_id', $hukmId));
+            $corpusQuery->whereHas('references.sanads', fn($q) => $q->where('hukm_id', $hukmId));
         }
 
         if (!empty($filters['narrator_id'])) {

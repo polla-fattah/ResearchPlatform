@@ -52,13 +52,13 @@ describe.skipIf(!reachable || !EMAIL || !PASSWORD || !WRITE)(`personal saved sea
       name: '[contract-test] saved search',
       query_text: 'إنما الأعمال',
       search_mode: 'exact',
-      filter_criteria: { hukm_id: 6, narrator_id: 31544, narrator_label: 'Narrator' },
+      filter_criteria: { hukm_id: 5, narrator_id: 31544, narrator_label: 'Narrator' },
     })
     expect(res.status).toBe(201)
     const saved = savedQuerySchema.parse(res.body.data)
     id = saved.id
     expect(saved).toMatchObject({ owner_type: 'user', search_mode: 'exact', query_text: 'إنما الأعمال' })
-    expect(saved.filter_criteria).toMatchObject({ hukm_id: 6, narrator_id: 31544, narrator_label: 'Narrator' })
+    expect(saved.filter_criteria).toMatchObject({ hukm_id: 5, narrator_id: 31544, narrator_label: 'Narrator' })
   })
 
   it('lists it, newest first, and not in any project’s searches', async () => {
