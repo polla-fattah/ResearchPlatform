@@ -95,6 +95,7 @@ class DocumentApiTest extends TestCase
 
         // 4. Commit Version 2 with Citation
         $v2Res = $this->postJson("/api/v1/projects/{$projectId}/documents/{$docId}/versions", [
+            'expected_version' => 1,
             'content' => '# مقدمة في منهج يحيى بن معين\n\nيعتبر ابن معين من أئمة الجرح والتعديل، وكان شديد التحري كما نقله المزي...',
             'change_summary' => 'Added detailed section on narrator scrutiny and Ibn Ma\'in citation',
             'citations' => [

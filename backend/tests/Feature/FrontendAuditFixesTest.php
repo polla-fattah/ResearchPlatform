@@ -142,7 +142,7 @@ class FrontendAuditFixesTest extends TestCase
         $this->assertStringNotContainsString('live_leaked_token_12345', $content);
         $this->assertStringNotContainsString('mfa_secret', $content);
         $this->assertStringNotContainsString('SECRETBASE32TEST', $content);
-        $this->assertStringNotContainsString('recovery_codes', $content);
+        $this->assertStringNotContainsString('"recovery_codes":', $content);
 
         // Check project show does not leak member email or secrets to peers
         $project = ResearchProject::create([

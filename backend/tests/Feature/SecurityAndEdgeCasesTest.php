@@ -7,7 +7,7 @@ use App\Models\ProjectMembership;
 use App\Models\ResearchProject;
 use App\Models\Submission;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
 class SecurityAndEdgeCasesTest extends TestCase
