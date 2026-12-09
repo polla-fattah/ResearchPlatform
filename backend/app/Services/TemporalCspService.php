@@ -29,21 +29,57 @@ class TemporalCspService
             ];
         }
 
-        // Estimate student birth if missing (typical lifespan ~70-75 Hijri years in rijal literature)
-        $estimatedStudentBirth = $studentBirth ?? ($studentDeath - 70);
-        $earliestStudentAudition = $estimatedStudentBirth + $minAuditionAge;
-
-        // 1. Strict anachronism: Teacher died before student was born
-        if ($teacherDeath < $estimatedStudentBirth) {
-            $yearsGap = $estimatedStudentBirth - $teacherDeath;
+        // Strict impossibility when student died before teacher was born (valid even without studentBirth)
+        if ($teacherBirth !== null && $studentDeath !== null && $studentDeath < $teacherBirth) {
+            $yearsGap = $teacherBirth - $studentDeath;
             return [
                 'status' => 'pseudo_attribution',
                 'verdict' => 'IMPOSSIBLE_MEETING',
                 'teacher' => ['name' => $teacherName, 'birth' => $teacherBirth, 'death' => $teacherDeath],
-                'student' => ['name' => $studentName, 'birth' => $studentBirth, 'estimated_birth' => $estimatedStudentBirth, 'death' => $studentDeath],
+                'student' => ['name' => $studentName, 'birth' => $studentBirth, 'death' => $studentDeath],
                 'proof_certificate' => [
                     'theorem' => 'Chronological Impossibility Theorem (Pseudo-Attribution)',
-                    'arithmetic_proof' => "Teacher death ({$teacherDeath} AH) < Student birth ({$estimatedStudentBirth} AH). Negative temporal gap: -{$yearsGap} years.",
+                    'arithmetic_proof' => "Student death ({$studentDeath} AH) < Teacher birth ({$teacherBirth} AH). Negative temporal gap: -{$yearsGap} years.",
+                    'is_anachronistic' => true,
+                    'audition_possible' => false,
+                ],
+            ];
+        }
+
+        // Never fabricate a student birth year (e.g., death - 70) to declare a confirmed break.
+        // Unknown birth year is inconclusive unless a strict conservative bound is violated.
+        if ($studentBirth === null) {
+            $gapYears = $studentDeath - $teacherDeath;
+            return [
+                'status' => 'inconclusive',
+                'verdict' => 'INCONCLUSIVE_MISSING_STUDENT_BIRTH',
+                'reason' => "Student birth year is unknown (teacher died {$teacherDeath} AH, student died {$studentDeath} AH; gap {$gapYears} years). Cannot confirm impossibility or tamyīz violation without guessing lifespan.",
+                'teacher' => ['name' => $teacherName, 'birth' => $teacherBirth, 'death' => $teacherDeath],
+                'student' => ['name' => $studentName, 'birth' => null, 'death' => $studentDeath],
+                'feasibility' => null,
+                'proof_certificate' => [
+                    'theorem' => 'Insufficient Data (Unknown Birth Year)',
+                    'death_year_gap_hijri' => $gapYears,
+                    'is_anachronistic' => null,
+                    'audition_possible' => null,
+                    'is_estimate' => true,
+                ],
+            ];
+        }
+
+        $earliestStudentAudition = $studentBirth + $minAuditionAge;
+
+        // 1. Strict anachronism: Teacher died before student was born
+        if ($teacherDeath < $studentBirth) {
+            $yearsGap = $studentBirth - $teacherDeath;
+            return [
+                'status' => 'pseudo_attribution',
+                'verdict' => 'IMPOSSIBLE_MEETING',
+                'teacher' => ['name' => $teacherName, 'birth' => $teacherBirth, 'death' => $teacherDeath],
+                'student' => ['name' => $studentName, 'birth' => $studentBirth, 'death' => $studentDeath],
+                'proof_certificate' => [
+                    'theorem' => 'Chronological Impossibility Theorem (Pseudo-Attribution)',
+                    'arithmetic_proof' => "Teacher death ({$teacherDeath} AH) < Student birth ({$studentBirth} AH). Negative temporal gap: -{$yearsGap} years.",
                     'is_anachronistic' => true,
                     'audition_possible' => false,
                 ],
@@ -52,12 +88,12 @@ class TemporalCspService
 
         // 2. Tamyiz boundary violation: Teacher died before student reached minimum audition age
         if ($teacherDeath < $earliestStudentAudition) {
-            $studentAgeAtTeacherDeath = $teacherDeath - $estimatedStudentBirth;
+            $studentAgeAtTeacherDeath = $teacherDeath - $studentBirth;
             return [
                 'status' => 'anachronistic_inqita',
                 'verdict' => 'INQITA_CONFIRMED',
                 'teacher' => ['name' => $teacherName, 'birth' => $teacherBirth, 'death' => $teacherDeath],
-                'student' => ['name' => $studentName, 'birth' => $studentBirth, 'estimated_birth' => $estimatedStudentBirth, 'death' => $studentDeath],
+                'student' => ['name' => $studentName, 'birth' => $studentBirth, 'death' => $studentDeath],
                 'proof_certificate' => [
                     'theorem' => 'Tamyīz Lower Bound Violation Theorem (Inqiṭāʿ)',
                     'arithmetic_proof' => "Student reached age {$minAuditionAge} AH in year {$earliestStudentAudition} AH, but teacher died in year {$teacherDeath} AH (Student age was {$studentAgeAtTeacherDeath} AH < threshold {$minAuditionAge} AH).",
@@ -69,7 +105,7 @@ class TemporalCspService
 
         // 3. Feasible transmission window
         $overlapWindowYears = $teacherDeath - $earliestStudentAudition;
-        $studentAgeAtTeacherDeath = $teacherDeath - $estimatedStudentBirth;
+        $studentAgeAtTeacherDeath = $teacherDeath - $studentBirth;
 
         $qualification = null;
         if ($studentAgeAtTeacherDeath < 15) {
@@ -80,7 +116,7 @@ class TemporalCspService
             'status' => 'feasible_overlap',
             'verdict' => 'ITTISAL_CHRONOLOGICALLY_FEASIBLE',
             'teacher' => ['name' => $teacherName, 'birth' => $teacherBirth, 'death' => $teacherDeath],
-            'student' => ['name' => $studentName, 'birth' => $studentBirth, 'estimated_birth' => $estimatedStudentBirth, 'death' => $studentDeath],
+            'student' => ['name' => $studentName, 'birth' => $studentBirth, 'death' => $studentDeath],
             'proof_certificate' => [
                 'theorem' => 'Chronological Feasibility of Audition (Ittiṣāl)',
                 'audition_window_hijri' => "{$earliestStudentAudition} AH to {$teacherDeath} AH ({$overlapWindowYears} years of potential co-presence)",

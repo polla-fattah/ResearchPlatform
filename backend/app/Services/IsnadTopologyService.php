@@ -3,9 +3,66 @@
 namespace App\Services;
 
 use App\Models\Corpus\CorpusSanad;
+use Illuminate\Support\Facades\DB;
 
 class IsnadTopologyService
 {
+    /**
+     * Reconstruct ordered narrator rows for a sanad using told_by_id adjacency
+     * (author -> shaykh -> ... -> companion), falling back to id order if incomplete.
+     */
+    private function orderSanadNodes($rawNodes): array
+    {
+        $items = $rawNodes->values()->all();
+        if (count($items) <= 1) {
+            return $items;
+        }
+
+        // Map narrator_id -> node item and track which narrator_ids appear as told_by_id (teachers)
+        $byNarrator = [];
+        $referencedAsTeacher = [];
+        foreach ($items as $item) {
+            if (!isset($byNarrator[$item->narrator_id])) {
+                $byNarrator[$item->narrator_id] = $item;
+            }
+            if (!empty($item->told_by_id)) {
+                $referencedAsTeacher[$item->told_by_id] = true;
+            }
+        }
+
+        // Head of chain (book author / lowest student) is not referenced as anyone's told_by_id
+        $heads = array_values(array_filter($items, fn($it) => !isset($referencedAsTeacher[$it->narrator_id])));
+        if (count($heads) === 1 && !empty($heads[0]->told_by_id)) {
+            $ordered = [];
+            $visited = [];
+            $curr = $heads[0];
+            while ($curr !== null && !isset($visited[$curr->narrator_id])) {
+                $ordered[] = $curr;
+                $visited[$curr->narrator_id] = true;
+                $nextId = $curr->told_by_id;
+                $curr = ($nextId && isset($byNarrator[$nextId])) ? $byNarrator[$nextId] : null;
+            }
+            if (count($ordered) === count($items)) {
+                return $ordered;
+            }
+        }
+
+        // Fallback: sort by explicit order column or primary key id
+        usort($items, fn($a, $b) => ($a->order_in_chain ?? $a->order ?? $a->id) <=> ($b->order_in_chain ?? $b->order ?? $b->id));
+        return $items;
+    }
+
+    /**
+     * Parse integer Hijri year from corpus.narrators.deathdate string as fallback.
+     */
+    private function parseHijriYear(?string $raw): ?int
+    {
+        if ($raw === null || trim($raw) === '') {
+            return null;
+        }
+        return preg_match('/\b(\d{1,4})\b/', $raw, $m) ? (int) $m[1] : null;
+    }
+
     /**
      * Build topological transmission DAG and detect Madar al-Isnad (Common Link).
      * Supports both database sanad IDs and custom narrator chains.
@@ -22,10 +79,25 @@ class IsnadTopologyService
                 ->with(['narratorNodes.narrator', 'narratorNodes.connectorVariant'])
                 ->get();
 
+            // Batch-load parsed birth_year / death_year from corpus.narrator_geo_ext (zero N+1)
+            $allNarratorIds = $sanads->flatMap(fn($s) => $s->narratorNodes->pluck('narrator_id'))->unique()->values()->all();
+            $geoMap = [];
+            if (!empty($allNarratorIds)) {
+                try {
+                    $geoRows = DB::connection('pgsql_corpus')
+                        ->table('narrator_geo_ext')
+                        ->whereIn('narrator_id', $allNarratorIds)
+                        ->get(['narrator_id', 'birth_year', 'death_year']);
+                    foreach ($geoRows as $g) {
+                        $geoMap[$g->narrator_id] = $g;
+                    }
+                } catch (\Throwable $e) {
+                    // Graceful fallback if narrator_geo_ext is absent in a minimal test DB
+                }
+            }
+
             foreach ($sanads as $sanad) {
-                $orderedNodes = $sanad->narratorNodes->sortBy(function ($n) {
-                    return $n->order_in_chain ?? $n->order ?? $n->id;
-                })->values();
+                $orderedNodes = $this->orderSanadNodes($sanad->narratorNodes);
 
                 $chainNarratorIds = [];
 
@@ -34,6 +106,7 @@ class IsnadTopologyService
                     $nid = $item->narrator_id;
                     $narrator = $item->narrator;
                     $name = $narrator ? ($narrator->name ?? "Narrator #{$nid}") : "Narrator #{$nid}";
+                    $geo = $geoMap[$nid] ?? null;
 
                     if (!isset($nodes[$nid])) {
                         $nodes[$nid] = [
@@ -41,7 +114,8 @@ class IsnadTopologyService
                             'name' => $name,
                             'tabaqah' => $narrator?->tabaqah,
                             'rutba' => $narrator?->rutba,
-                            'death_year' => $narrator?->death_year ?? $narrator?->wafat_year ?? null,
+                            'birth_year' => $geo->birth_year ?? $this->parseHijriYear($narrator?->birthdate ?? null),
+                            'death_year' => $geo->death_year ?? $narrator?->death_year ?? $this->parseHijriYear($narrator?->deathdate ?? null),
                             'in_degree' => 0,
                             'out_degree' => 0,
                             'frequency' => 0,
