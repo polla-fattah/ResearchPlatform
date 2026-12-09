@@ -24,7 +24,10 @@
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="DB_CONNECTION" value="pgsql"/>
-        <env name="DB_DATABASE" value="hadith_research_platform"/>
+        <env name="DB_DATABASE" value="hadiths_v4"/>
+        <env name="DB_SCHEMA" value="hadithresearch_test"/>
+        <env name="DB_CORPUS_DATABASE" value="hadiths_v4"/>
+        <env name="DB_CORPUS_SCHEMA" value="corpus"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
