@@ -68,6 +68,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/books/{id}/chapters', [CorpusController::class, 'listBookChapters']);
         Route::get('/concordance', [CorpusController::class, 'concordance']);
         Route::get('/sanads/{id}', [CorpusController::class, 'getSanad']);
+        Route::get('/topics', [CorpusController::class, 'listTopics']);
+        Route::get('/topics/{id}/subtree', [CorpusController::class, 'getTopicSubtree']);
+        Route::get('/families/{id}/similar', [CorpusController::class, 'getSimilarFamilies']);
     });
 
     // ------------------------------------------------------------------------

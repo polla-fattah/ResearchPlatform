@@ -621,4 +621,111 @@ class CorpusController extends ApiController
 
         return $this->successResponse($data, 'Lexical concordance completed.');
     }
+
+    /**
+     * Browse or search corpus.topics (54,862 ltree nodes in hadiths_v4).
+     */
+    public function listTopics(Request $request): JsonResponse
+    {
+        $parentId = $request->query('parent_id');
+        $q = trim((string) $request->query('q', ''));
+        $limit = min(max((int) $request->query('limit', 50), 1), 200);
+
+        $query = \Illuminate\Support\Facades\DB::connection('pgsql_corpus')
+            ->table('topics')
+            ->select(['id', 'name', 'parent_id', 'level', 'path', 'family_id']);
+
+        if ($q !== '') {
+            $query->where('name', 'ILIKE', '%' . $q . '%');
+        } elseif ($parentId !== null && $parentId !== '') {
+            $query->where('parent_id', (int) $parentId);
+        } else {
+            $query->whereNull('parent_id');
+        }
+
+        $items = $query->orderBy('id')->limit($limit)->get();
+
+        return $this->successResponse([
+            'items' => $items,
+            'count' => $items->count(),
+        ], 'Corpus topics retrieved.');
+    }
+
+    /**
+     * Retrieve full ltree subtree and linked family IDs under a topic node.
+     */
+    public function getTopicSubtree(int $id, Request $request): JsonResponse
+    {
+        $limit = min(max((int) $request->query('limit', 100), 1), 500);
+        $db = \Illuminate\Support\Facades\DB::connection('pgsql_corpus');
+
+        $root = $db->table('topics')->where('id', $id)->first();
+        if (!$root) {
+            return $this->errorResponse('Topic not found.', 404);
+        }
+
+        $descendants = $db->table('topics')
+            ->select(['id', 'name', 'parent_id', 'level', 'path', 'family_id'])
+            ->whereRaw('path <@ ?::ltree', [$root->path])
+            ->orderBy('level')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
+
+        $familyIds = $descendants->pluck('family_id')->filter()->unique()->values();
+
+        return $this->successResponse([
+            'topic' => $root,
+            'descendants' => $descendants,
+            'family_ids' => $familyIds,
+            'total_returned' => $descendants->count(),
+        ], 'Topic subtree retrieved.');
+    }
+
+    /**
+     * Find semantically similar hadith families using hadithresearch.embeddings
+     * (20,744 precomputed 768-dim gemini-embedding-001 vectors in hadiths_v4).
+     */
+    public function getSimilarFamilies(int $id, Request $request): JsonResponse
+    {
+        $limit = min(max((int) $request->query('limit', 10), 1), 50);
+        $model = (string) $request->query('model', 'gemini-embedding-001');
+
+        $appDb = \Illuminate\Support\Facades\DB::connection('pgsql');
+        $target = $appDb->selectOne(
+            "SELECT entity_id, embedding::text AS emb_text FROM hadithresearch.embeddings WHERE entity_type = 'family' AND entity_id = ? AND model_name = ?",
+            [$id, $model]
+        );
+        if (!$target) {
+            return $this->errorResponse('Family embedding not found.', 404);
+        }
+
+        // Exact cosine similarity in PostgreSQL (works on REAL[] today; pgvector HNSW when enabled)
+        $neighbors = $appDb->select("
+            WITH target AS (
+                SELECT embedding FROM hadithresearch.embeddings
+                WHERE entity_type = 'family' AND entity_id = ? AND model_name = ?
+            )
+            SELECT e.entity_id AS family_id,
+                   f.taraf,
+                   ROUND((
+                       SELECT SUM(a * b) / NULLIF(SQRT(SUM(a * a)) * SQRT(SUM(b * b)), 0)
+                       FROM unnest(e.embedding, t.embedding) AS u(a, b)
+                   )::numeric, 4) AS cosine_similarity
+            FROM hadithresearch.embeddings e
+            CROSS JOIN target t
+            JOIN corpus.source_hadith_families f ON f.id = e.entity_id
+            WHERE e.entity_type = 'family'
+              AND e.model_name = ?
+              AND e.entity_id <> ?
+            ORDER BY cosine_similarity DESC NULLS LAST
+            LIMIT ?
+        ", [$id, $model, $model, $id, $limit]);
+
+        return $this->successResponse([
+            'family_id' => $id,
+            'model' => $model,
+            'similar_families' => $neighbors,
+        ], 'Semantically similar families retrieved.');
+    }
 }
